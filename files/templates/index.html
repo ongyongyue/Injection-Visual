@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SQL Injection Lab</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #0a0e0f;
+    --bg2:      #111618;
+    --bg3:      #181e20;
+    --border:   #1e2a2e;
+    --green:    #00e676;
+    --green-dim:#00c853;
+    --red:      #ff1744;
+    --red-dim:  #b71c1c;
+    --amber:    #ffab00;
+    --blue:     #40c4ff;
+    --muted:    #455a64;
+    --text:     #b0bec5;
+    --bright:   #eceff1;
+    --mono:     'JetBrains Mono', monospace;
+    --display:  'Space Mono', monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    min-height: 100vh;
+    padding: 32px 24px;
+  }
+
+  /* scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.07) 2px,
+      rgba(0,0,0,0.07) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  .layout {
+    max-width: 1100px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  header {
+    max-width: 1100px;
+    margin: 0 auto 28px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 16px;
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+  }
+  header h1 {
+    font-family: var(--display);
+    font-size: 18px;
+    color: var(--green);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  header h1 span { color: var(--red); }
+  .header-sub {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+  }
+  .badge {
+    margin-left: auto;
+    font-size: 10px;
+    padding: 3px 10px;
+    border-radius: 2px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+  .badge-safe   { background: rgba(0,230,118,0.12); color: var(--green); border: 1px solid var(--green-dim); }
+  .badge-danger { background: rgba(255,23,68,0.12);  color: var(--red);   border: 1px solid var(--red-dim); }
+
+  .panel {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .panel-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--bg3);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .dot-red    { background: #ff5f56; }
+  .dot-yellow { background: #ffbd2e; }
+  .dot-green  { background: #27c93f; }
+  .panel-body { padding: 16px; }
+
+  .mode-toggle {
+    display: flex;
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 18px;
+    font-size: 11px;
+  }
+  .mode-btn {
+    flex: 1;
+    padding: 8px;
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    transition: all 0.15s;
+    border-right: 1px solid var(--border);
+  }
+  .mode-btn:last-child { border-right: none; }
+  .mode-btn.active-vuln { background: rgba(255,23,68,0.12); color: var(--red); }
+  .mode-btn.active-safe { background: rgba(0,230,118,0.12); color: var(--green); }
+  .mode-btn:hover:not(.active-vuln):not(.active-safe) { background: var(--bg3); color: var(--text); }
+
+  .field { margin-bottom: 14px; }
+  .field label {
+    display: block;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .field input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 8px 12px;
+    color: var(--bright);
+    font-family: var(--mono);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .field input:focus { border-color: var(--blue); }
+
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  .preset-btn {
+    padding: 5px 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .preset-btn:hover { border-color: var(--muted); color: var(--bright); }
+  .preset-btn.attack { border-color: var(--red-dim); color: var(--red); }
+  .preset-btn.attack:hover { background: rgba(255,23,68,0.08); }
+
+  .submit-btn {
+    width: 100%;
+    padding: 10px;
+    background: transparent;
+    border: 1px solid var(--green-dim);
+    border-radius: 3px;
+    color: var(--green);
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .submit-btn:hover { background: rgba(0,230,118,0.08); }
+  .submit-btn:active { transform: scale(0.99); }
+
+  /*SQL ouput panel */
+  .sql-output {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 14px;
+    font-size: 12px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+    word-break: break-all;
+    min-height: 80px;
+    color: var(--text);
+    margin-bottom: 14px;
+  }
+  .kw   { color: var(--blue); font-weight: 500; }
+  .str  { color: var(--amber); }
+  .inj  { color: var(--red); font-weight: 700; text-decoration: underline wavy var(--red); }
+  .cmt  { color: var(--muted); font-style: italic; }
+  .param-safe { color: var(--green); }
+
+  .result-box {
+    border-radius: 3px;
+    padding: 12px 14px;
+    font-size: 12px;
+    line-height: 1.6;
+    margin-bottom: 14px;
+    border: 1px solid;
+    min-height: 48px;
+  }
+  .result-ok      { background: rgba(0,230,118,0.06); border-color: var(--green-dim); color: var(--green); }
+  .result-err     { background: rgba(255,23,68,0.06);  border-color: var(--red-dim);  color: var(--red); }
+  .result-neutral { background: var(--bg3); border-color: var(--border); color: var(--text); }
+
+  .db-table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th {
+    padding: 7px 12px;
+    text-align: left;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    font-weight: 400;
+  }
+  td {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+  }
+  tr:last-child td { border-bottom: none; }
+  tr.row-leaked td { color: var(--red); background: rgba(255,23,68,0.05); }
+  tr.row-matched td { color: var(--green); background: rgba(0,230,118,0.05); }
+
+  .step-list { list-style: none; }
+  .step-list li {
+    display: flex;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    align-items: flex-start;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .step-list li:last-child { border-bottom: none; }
+  .step-num {
+    min-width: 20px; height: 20px;
+    border-radius: 2px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .c-red   { color: var(--red); }
+  .c-green { color: var(--green); }
+  .c-blue  { color: var(--blue); }
+  .c-amber { color: var(--amber); }
+
+  .full-width { grid-column: 1 / -1; }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+  .cursor::after { content: '▋'; animation: blink 1s step-end infinite; color: var(--green); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>SQL<span>i</span> Lab</h1>
+  <span class="header-sub">// educational injection visualizer</span>
+  <span id="mode-badge" class="badge badge-danger">VULNERABLE MODE</span>
+</header>
+
+<div class="layout">
+
+  <!-- LEFT: Input panel -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="dot dot-red"></span>
+      <span class="dot dot-yellow"></span>
+      <span class="dot dot-green"></span>
+      <span style="margin-left:4px">login_form.py</span>
+    </div>
+    <div class="panel-body">
+
+      <div class="mode-toggle">
+        <button class="mode-btn active-vuln" id="btn-vuln" onclick="setMode('vulnerable')">❌ Vulnerable</button>
+        <button class="mode-btn" id="btn-safe" onclick="setMode('safe')">✅ Parameterized</button>
+      </div>
+
+      <div class="field">
+        <label>Username</label>
+        <input type="text" id="username" value="alice" oninput="clearResult()">
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input type="text" id="password" value="secret123" oninput="clearResult()">
+      </div>
+
+      <div style="margin-bottom:10px;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted)">Quick presets</div>
+      <div class="presets">
+        <button class="preset-btn" onclick="preset('alice','secret123')">Normal login</button>
+        <button class="preset-btn" onclick="preset('bob','wrong')">Wrong password</button>
+        <button class="preset-btn attack" onclick="preset(&quot;' OR '1'='1&quot;,&quot;' OR '1'='1&quot;)">Auth bypass</button>
+        <button class="preset-btn attack" onclick="preset(&quot;admin'--&quot;,'x')">Comment injection</button>
+        <button class="preset-btn attack" onclick="preset(&quot;' UNION SELECT id,username,password,email FROM users--&quot;,'x')">UNION leak</button>
+      </div>
+
+      <button class="submit-btn" onclick="doLogin()">→ Submit Login</button>
+
+    </div>
+  </div>
+
+  <!-- RIGHT: Query output -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="dot dot-red"></span>
+      <span class="dot dot-yellow"></span>
+      <span class="dot dot-green"></span>
+      <span style="margin-left:4px">query_output.sql</span>
+    </div>
+    <div class="panel-body">
+      <div style="font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Generated query</div>
+      <div class="sql-output cursor" id="query-display">-- Submit a login to see the query</div>
+
+      <div style="font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Server response</div>
+      <div class="result-box result-neutral" id="result-display">Waiting for request...</div>
+    </div>
+  </div>
+
+  <!--BOTTOM LEFT: DB table -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="dot dot-red"></span>
+      <span class="dot dot-yellow"></span>
+      <span class="dot dot-green"></span>
+      <span style="margin-left:4px">users (sqlite)</span>
+    </div>
+    <div class="panel-body">
+      <div id="leak-warning" style="display:none" class="result-box result-err" style="margin-bottom:12px">
+        ⚠ All rows leaked via UNION injection
+      </div>
+      <div class="db-table-wrap">
+        <table>
+          <thead><tr><th>id</th><th>username</th><th>password</th><th>email</th></tr></thead>
+          <tbody id="db-tbody">
+            <tr id="row-1"><td>1</td><td>alice</td><td>secret123</td><td>alice@example.com</td></tr>
+            <tr id="row-2"><td>2</td><td>bob</td><td>hunter2</td><td>bob@example.com</td></tr>
+            <tr id="row-3"><td>3</td><td>admin</td><td>adm1n!pass</td><td>admin@example.com</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM RIGHT: How it works -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="dot dot-red"></span>
+      <span class="dot dot-yellow"></span>
+      <span class="dot dot-green"></span>
+      <span style="margin-left:4px">how_it_works.md</span>
+    </div>
+    <div class="panel-body">
+      <ul class="step-list">
+        <li>
+          <div class="step-num">1</div>
+          <div>User input is <span class="c-red">directly embedded</span> into the SQL string via string concatenation — no escaping.</div>
+        </li>
+        <li>
+          <div class="step-num">2</div>
+          <div>Attacker injects SQL syntax: <code class="c-amber">'</code>, <code class="c-amber">--</code>, <code class="c-amber">OR 1=1</code>, or <code class="c-amber">UNION SELECT</code> to alter the query logic.</div>
+        </li>
+        <li>
+          <div class="step-num">3</div>
+          <div>The database executes the <span class="c-red">modified query</span> — bypassing auth, leaking all rows, or worse.</div>
+        </li>
+        <li>
+          <div class="step-num">4</div>
+          <div><span class="c-green">Fix:</span> Use <strong>parameterized queries</strong>. Input is passed as a <em>parameter</em>, never interpreted as SQL code. Switch modes above to see the difference.</div>
+        </li>
+      </ul>
+    </div>
+  </div>
+
+</div><!-- end .layout -->
+
+<script>
+let currentMode = 'vulnerable';
+
+function setMode(m) {
+  currentMode = m;
+  const badge = document.getElementById('mode-badge');
+  const btnV  = document.getElementById('btn-vuln');
+  const btnS  = document.getElementById('btn-safe');
+
+  if (m === 'vulnerable') {
+    badge.textContent = 'VULNERABLE MODE';
+    badge.className = 'badge badge-danger';
+    btnV.className = 'mode-btn active-vuln';
+    btnS.className = 'mode-btn';
+  } else {
+    badge.textContent = 'SAFE MODE';
+    badge.className = 'badge badge-safe';
+    btnV.className = 'mode-btn';
+    btnS.className = 'mode-btn active-safe';
+  }
+  clearResult();
+}
+
+function preset(u, p) {
+  document.getElementById('username').value = u;
+  document.getElementById('password').value = p;
+  clearResult();
+}
+
+function clearResult() {
+  document.getElementById('result-display').className = 'result-box result-neutral';
+  document.getElementById('result-display').textContent = 'Waiting for request...';
+  resetRows();
+  document.getElementById('leak-warning').style.display = 'none';
+}
+
+function resetRows() {
+  [1,2,3].forEach(i => {
+    document.getElementById('row-'+i).className = '';
+  });
+}
+
+function highlightSQL(sql) {
+  const keywords = ['SELECT','FROM','WHERE','AND','OR','UNION','INSERT','DROP','DELETE','UPDATE','INTO'];
+  let h = sql.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+  // Comments
+  h = h.replace(/(--[^\n]*)/g, '<span class="cmt">$1</span>');
+
+  // Strings (single-quoted)
+  h = h.replace(/'([^']*)'/g, (m, inner) => {
+    if (/OR|UNION|SELECT|DROP|--|1=1/i.test(inner)) {
+      return `<span class="inj">'${inner}'</span>`;
+    }
+    return `<span class="str">'${inner}'</span>`;
+  });
+
+  // Keywords
+  keywords.forEach(k => {
+    const re = new RegExp('\\b' + k + '\\b', 'gi');
+    h = h.replace(re, m => `<span class="kw">${m}</span>`);
+  });
+
+  // Safe param placeholders
+  h = h.replace(/\?/g, '<span class="param-safe">?</span>');
+  h = h.replace(/(\$\d+)/g, '<span class="param-safe">$1</span>');
+
+  return h;
+}
+
+async function doLogin() {
+  const username = document.getElementById('username').value;
+  const password = document.getElementById('password').value;
+  const qEl = document.getElementById('query-display');
+  const rEl = document.getElementById('result-display');
+  const leakWarn = document.getElementById('leak-warning');
+
+  resetRows();
+  leakWarn.style.display = 'none';
+  qEl.textContent = 'Running query...';
+  rEl.className = 'result-box result-neutral';
+  rEl.textContent = 'Waiting...';
+
+  try {
+    const res  = await fetch('/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password, mode: currentMode }),
+    });
+    const data = await res.json();
+
+    // Show query
+    qEl.innerHTML = highlightSQL(data.query);
+    qEl.classList.remove('cursor');
+    void qEl.offsetWidth;
+    qEl.classList.add('cursor');
+
+    if (data.error) {
+      rEl.className = 'result-box result-err';
+      rEl.textContent = '⚠ DB Error: ' + data.error;
+      return;
+    }
+
+    const rows   = data.result;
+    const isUnion = /UNION/i.test(data.query) && rows.length > 1;
+    const isBypass = rows.length > 0 && /OR.*1.*=.*1/i.test(data.query);
+
+    if (isUnion) {
+      leakWarn.style.display = 'block';
+      [1,2,3].forEach(i => { document.getElementById('row-'+i).className = 'row-leaked'; });
+      rEl.className = 'result-box result-err';
+      rEl.innerHTML = '⚠ UNION injection — <strong>all ' + rows.length + ' rows leaked</strong>. Full credentials exposed.';
+    } else if (isBypass && rows.length > 0) {
+      rEl.className = 'result-box result-err';
+      rEl.innerHTML = '⚠ Auth bypass — condition is always TRUE. Logged in as <strong>' + rows[0].username + '</strong> without valid credentials.';
+    } else if (rows.length === 1) {
+      const matchId = rows[0].id;
+      if (document.getElementById('row-'+matchId))
+        document.getElementById('row-'+matchId).className = 'row-matched';
+      rEl.className = 'result-box result-ok';
+      rEl.innerHTML = '✓ Login successful — <strong>' + rows[0].username + '</strong> (' + rows[0].email + ')';
+    } else if (rows.length > 1) {
+      rows.forEach(r => {
+        if (document.getElementById('row-'+r.id))
+          document.getElementById('row-'+r.id).className = 'row-leaked';
+      });
+      rEl.className = 'result-box result-err';
+      rEl.innerHTML = '⚠ Comment injection — password check bypassed. Matched <strong>' + rows[0].username + '</strong>.';
+    } else {
+      rEl.className = 'result-box result-neutral';
+      rEl.textContent = '✗ Login failed — no matching user found.';
+    }
+
+  } catch (err) {
+    rEl.className = 'result-box result-err';
+    rEl.textContent = 'Network error: ' + err.message;
+  }
+}
+</script>
+</body>
+</html>
